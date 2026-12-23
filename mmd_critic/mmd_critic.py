@@ -115,14 +115,24 @@ class MMDCritic:
         selected = np.array([], dtype=int)
         candidates = np.setdiff1d(range(num_dp), proto_indices)
         colsum = np.sum(self.crit_K, axis=0)/num_dp
+        inverse = None
 
         for _ in range(n):
-            candidates = np.setdiff1d(candidates, selected)
-            scores = np.abs(colsum[candidates] - np.sum(self.crit_K[proto_indices, :][:, candidates], axis=0)/len(protos))
+            remaining = np.setdiff1d(candidates, selected)
+            scores = np.abs(colsum[remaining] - np.sum(self.crit_K[proto_indices, :][:, remaining], axis=0)/len(proto_indices))
 
             if regularization == "logdet":
-                scores -= np.log(np.abs(np.diagonal(self.crit_K)[candidates]))
-            selected = np.append(selected, candidates[np.argmax(scores)])
+                # log det K_{C,C} increment: log(k_ii - k_C^T K_C^{-1} k_C)
+                # Same greedy step as Been Kim's original MMD-critic code.
+                if inverse is not None:
+                    temp = self.crit_K[selected, :][:, remaining]
+                    schur = np.diagonal(self.crit_K)[remaining] - np.sum(np.dot(inverse, temp) * temp, axis=0)
+                    scores = scores + np.log(np.abs(schur))
+                else:
+                    scores = scores - np.log(np.abs(np.diagonal(self.crit_K)[remaining]))
+            selected = np.append(selected, remaining[np.argmax(scores)])
+            if regularization == "logdet":
+                inverse = np.linalg.inv(self.crit_K[np.ix_(selected, selected)])
         return self.X[selected], self.labels[selected] if self.labels is not None else None
 
 
